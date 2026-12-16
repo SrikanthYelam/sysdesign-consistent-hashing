@@ -41,6 +41,13 @@ On Windows, if the tests fail with `Cannot read properties of undefined (reading
 'config')`, the terminal's path starts with a lowercase drive letter. Run
 `cd C:\path\to\repo` with a capital `C` and try again.
 
+## Deploy to GitHub Pages
+
+[`deploy-pages.yml`](.github/workflows/deploy-pages.yml) tests, builds and
+publishes the site on every push to `main`. Enable it once under **Settings >
+Pages > Build and deployment > Source: GitHub Actions**. The site is then served
+at <https://srikanthyelam.github.io/sysdesign-consistent-hashing/>.
+
 ## Things to try
 
 1. **Compare strategies.** Click *Add Cache Node*, then switch the routing mode.
