@@ -103,6 +103,54 @@ modulo mode, the position has no bearing on which server owns the key.
 The code is in [`hash.ts`](src/hashing/hash.ts), [`ring.ts`](src/hashing/ring.ts)
 and [`modulo.ts`](src/hashing/modulo.ts).
 
+## What changes when a node is added or removed
+
+Only the sorted list changes. A new node's virtual nodes are inserted, and a
+removed node's are taken out. Key hashes and the search rule stay the same, and
+so does every other entry in the list.
+
+A small example with one point per server:
+
+```text
+Start:      [100 A, 400 B, 800 C]
+Add D:      [100 A, 400 B, 600 D, 800 C]
+Remove B:   [100 A, 800 C]
+```
+
+| Key hash | Start | D added | B removed (from the start) |
+| --- | --- | --- | --- |
+| 50 | A | A | A |
+| 300 | B | B | **C** |
+| 500 | C | **D** | C |
+| 700 | C | C | C |
+| 900 | A (wraps) | A | A |
+
+- **Adding:** keys only move to the new node, never between existing ones.
+- **Removing:** only the removed node's keys move, each to the next point clockwise.
+- **Virtual nodes:** this happens at many places around the ring, so a new node
+  takes a little from several servers, and a removed node's keys are usually
+  shared among several.
+- **Modulo:** there is no list. N itself changes, so most keys get a different
+  remainder and move.
+
+**Existing keys are looked up the same way.** The search runs again on every
+lookup, against the current list. Its steps and the index it finds may differ,
+but the owner changes only for keys in the affected slices. Above, key 700 finds
+C at index 2 before D is added and at index 3 after, and still belongs to C.
+
+**No key-to-server table is stored.** The owner is worked out on each lookup, so
+clients only need the same list of servers and the same hash function.
+
+**Cached data doesn't move by itself.** After D is added, lookups for key 500 go
+to D, which doesn't have the value yet. A real system either copies it from C or
+treats the first read as a miss and reloads it from the database. The simulator
+treats values as copied when you add or remove a node, and as lost when a node
+crashes.
+
+The simulator rebuilds and re-sorts the whole list on every change, which is fast
+enough for its maximum of 512 points. Inserting or deleting only the affected
+points would give the same list.
+
 ## How it is organised
 
 | Path | Responsibility |
