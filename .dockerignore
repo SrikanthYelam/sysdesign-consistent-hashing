@@ -1,0 +1,13 @@
+.git
+.gitignore
+.dockerignore
+Dockerfile
+node_modules
+dist
+coverage
+*.log
+*.md
+.env*
+.vscode
+.idea
+.playwright-mcp

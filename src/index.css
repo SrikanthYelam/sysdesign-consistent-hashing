@@ -1,0 +1,34 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    scrollbar-color: var(--color-slate-700) transparent;
+    scrollbar-width: thin;
+  }
+  body {
+    @apply bg-slate-950 font-sans text-sm text-slate-300 antialiased;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-slate-100);
+    outline-offset: 2px;
+  }
+}
+
+/* The ring is the largest square that fits the stage. */
+.ring-stage {
+  container-type: size;
+}
+.ring-square {
+  width: 100cqmin;
+  height: 100cqmin;
+}
