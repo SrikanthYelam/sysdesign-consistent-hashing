@@ -2,12 +2,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { BATCH_SIZE, ControlPanel, type ControlActions } from './components/ControlPanel';
 import { HashRingCanvas } from './components/HashRingCanvas';
 import { InsightsPanel } from './components/InsightsPanel';
+import { ConnectionNotice } from './components/LiveMetrics';
+import type { Execution } from './Root';
 import { TraceStrip, type Trace } from './components/TraceStrip';
 import { ClusterError, generateKeys, type ICacheClusterEngine, type OperationResult } from './engine';
 import { useCluster } from './hooks/useCluster';
 import { useTransientEffects } from './hooks/useTransientEffects';
 
-export function App({ engine }: { engine: ICacheClusterEngine }) {
+export function App({ engine, execution }: { engine: ICacheClusterEngine; execution: Execution }) {
   const snapshot = useCluster(engine);
   const { pulses, highlighting, playPulses, showHighlight } = useTransientEffects(snapshot);
   const [lastTrace, setLastTrace] = useState<Trace | null>(null);
@@ -41,7 +43,8 @@ export function App({ engine }: { engine: ICacheClusterEngine }) {
   const actions = useMemo<ControlActions>(
     () => ({
       setMode: (mode) => void run(() => engine.setMode(mode)),
-      setVnodes: (count, continuing) => void run(() => engine.setVnodesPerNode(count, { continuing })),
+      setVnodes: (count, continuing) => run(() => engine.setVnodesPerNode(count, { continuing })),
+      setReplication: (settings) => void run(async () => engine.setReplication?.(settings)),
       addNode: () => void run(() => engine.addNode()),
       crashNode: (id) => void run(() => engine.crashNode(id)),
       recoverNode: (id) => void run(() => engine.recoverNode(id)),
@@ -71,10 +74,11 @@ export function App({ engine }: { engine: ICacheClusterEngine }) {
       <header className="flex flex-wrap items-baseline gap-x-4 border-b border-slate-800 px-4 py-3">
         <h1 className="text-base font-semibold text-slate-50">Consistent Hashing Ring Simulator</h1>
         <p className="text-slate-400">See which cache node owns each key, and what moves when nodes change</p>
+        {engine.telemetry && <ConnectionNotice telemetry={engine.telemetry} />}
       </header>
       <div className="grid flex-1 xl:min-h-0 xl:grid-cols-[310px_minmax(0,1fr)_370px]">
         <aside aria-label="Cluster controls" className="order-2 border-slate-800 max-xl:border-t xl:order-1 xl:overflow-y-auto xl:border-r">
-          <ControlPanel snapshot={snapshot} actions={actions} error={error} />
+          <ControlPanel snapshot={snapshot} actions={actions} error={error} execution={execution} />
         </aside>
         <main className="order-1 flex min-w-0 flex-col xl:order-2 xl:min-h-0">
           <HashRingCanvas
@@ -92,6 +96,7 @@ export function App({ engine }: { engine: ICacheClusterEngine }) {
             focusKey={focusKey}
             highlighting={highlighting}
             onShowMoved={showHighlight}
+            telemetry={engine.telemetry}
           />
         </aside>
       </div>

@@ -4,8 +4,16 @@ An interactive page that shows how a distributed cache decides which server owns
 each key, and how many keys have to move when servers come and go. Switch between
 a consistent hashing ring and plain `hash(key) % N` to compare the two.
 
-Built with React, TypeScript, Tailwind CSS and Framer Motion. Everything runs in
-the browser; there is no backend.
+**[Open the simulator](https://srikanthyelam.github.io/sysdesign-consistent-hashing/)**
+
+Built with React, TypeScript, Tailwind CSS and Framer Motion. It runs entirely in
+the browser. Run the optional [.NET backend](backend/README.md) locally and the same
+page can switch to a live cluster of real Redis servers, with health checks,
+replication and a load test. On GitHub Pages that switch is disabled.
+
+When one of four cache nodes was killed under 2,000 reads/s, the database took
+2,155 extra reads with the ring and 4,282 with modulo
+([how it was measured](backend/README.md#load-test)).
 
 ## Run with Docker
 
@@ -156,40 +164,25 @@ points would give the same list.
 | Path | Responsibility |
 | --- | --- |
 | `src/hashing/` | Pure functions: MurmurHash3, ring construction, `lowerBound`, replicas, modulo, migration diffs |
-| `src/engine/` | `ICacheClusterEngine` and the in-memory `LocalClusterEngine` |
+| `src/engine/` | `ICacheClusterEngine`, with in-browser (`LocalClusterEngine`) and live (`RemoteClusterEngine`) versions |
 | `src/hooks/` | Engine subscription, and the lifetime of pulses and highlights |
 | `src/lib/` | Ring geometry, node colors, formatting |
 | `src/components/` | The three panels and the SVG canvas |
+| `backend/` | Optional live cluster ([README](backend/README.md)) |
+| `fixtures/` | Expected placements, checked by the web and backend tests |
 
 `src/hashing/` and `src/engine/` don't import React or touch the DOM.
 
-## Connecting a backend
+## Connecting another backend
 
 The UI depends only on `ICacheClusterEngine`. `getSnapshot()` and `subscribe()`
-are synchronous; every command returns a promise. A remote engine keeps the
-latest snapshot and notifies listeners when the server publishes a new one:
+are synchronous, and every command returns a promise. The included backend uses
+`RemoteClusterEngine`, which sends commands over HTTP and receives snapshots as
+server-sent events. `src/Root.tsx` switches to it when you choose Live cluster.
 
-```ts
-export class RemoteClusterEngine implements ICacheClusterEngine {
-  // e.g. commands over HTTP to ASP.NET Core, snapshots pushed over SignalR
-}
-```
+Animations follow snapshot changes, so a change made by the server is highlighted
+just like a click. `setReplication()` and `telemetry` are optional: their controls
+appear only when an engine has them.
 
-Then change one line in `src/main.tsx`:
-
-```ts
-const engine: ICacheClusterEngine = new RemoteClusterEngine('/api/cluster');
-```
-
-Animations are triggered by snapshot changes, so a change pushed by the server is
-highlighted just like a click.
-
-| Extension | Status |
-| --- | --- |
-| Replication: `getReplicas(key, n)`, distinct nodes clockwise | Implemented and tested, not shown in the UI |
-| Health checks: `checkHealth()` | Interface only |
-| Quorum: `quorumRead()`, `quorumWrite()` | Interface only |
-
-A backend that also computes placement must use the same hash, seed and virtual
-node labels. The reference vectors in `src/hashing/hashing.test.ts` can be used to
-check another implementation.
+Another backend must use the same hash, seed and virtual node labels. Check it
+against [`fixtures/placement.json`](fixtures/placement.json).

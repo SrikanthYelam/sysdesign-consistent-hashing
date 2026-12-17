@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CacheRing.Core/CacheRing.Core.csproj" />
+    <Project Path="src/CacheRing.Api/CacheRing.Api.csproj" />
+    <Project Path="src/CacheRing.Bench/CacheRing.Bench.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CacheRing.Tests/CacheRing.Tests.csproj" />
+  </Folder>
+</Solution>

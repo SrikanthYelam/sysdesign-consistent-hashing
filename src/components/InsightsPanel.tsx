@@ -1,24 +1,27 @@
 import { motion } from 'framer-motion';
 import { useMemo } from 'react';
 import { hashSpaceShare, peakToFair } from '../hashing';
-import type { ClusterSnapshot, RoutingMode } from '../engine';
+import type { ClusterSnapshot, LiveTelemetry, RoutingMode } from '../engine';
 import { percent } from '../lib/format';
 import { nodeColor } from '../lib/palette';
 import { UnderTheHood } from './UnderTheHood';
-import { Button, NodeBadge, Section } from './ui';
+import { LiveMetrics } from './LiveMetrics';
+import { Button, Metric, NodeBadge, Section } from './ui';
 
 interface Props {
   readonly snapshot: ClusterSnapshot;
   readonly focusKey: string | null;
   readonly highlighting: boolean;
   readonly onShowMoved: () => void;
+  readonly telemetry: LiveTelemetry | undefined;
 }
 
-export function InsightsPanel({ snapshot, focusKey, highlighting, onShowMoved }: Props) {
+export function InsightsPanel({ snapshot, focusKey, highlighting, onShowMoved, telemetry }: Props) {
   return (
     <>
       <Distribution snapshot={snapshot} />
       <Rebalance snapshot={snapshot} highlighting={highlighting} onShowMoved={onShowMoved} />
+      {telemetry && <LiveMetrics telemetry={telemetry} />}
       <UnderTheHood snapshot={snapshot} focusKey={focusKey} />
     </>
   );
@@ -48,7 +51,7 @@ function Distribution({ snapshot: { mode, nodes, keys, ring, activeNodeIds } }: 
               <div className="mb-1 flex items-center gap-2 font-mono text-[13px] tabular-nums">
                 <NodeBadge nodeId={id} down={isDown} />
                 <span className={`flex-1 ${isDown ? 'text-slate-400' : 'text-slate-100'}`}>
-                  {id}{isDown && ' (crashed)'}
+                  {id}{isDown ? ' (crashed)' : status === 'suspect' && ' (not responding)'}
                 </span>
                 <span className="text-slate-100">{count} keys</span>
                 <span className="w-13 text-right text-slate-300">{percent(count, keys.length)}</span>
@@ -82,7 +85,7 @@ function Distribution({ snapshot: { mode, nodes, keys, ring, activeNodeIds } }: 
 
 const STRATEGY: Record<RoutingMode, string> = { ring: 'Consistent', modulo: 'Modulo' };
 
-function Rebalance({ snapshot, highlighting, onShowMoved }: Omit<Props, 'focusKey'>) {
+function Rebalance({ snapshot, highlighting, onShowMoved }: Omit<Props, 'focusKey' | 'telemetry'>) {
   const { mode, keys, lastChange, activeNodeIds } = snapshot;
   const diff = lastChange?.diff[mode];
   return (
@@ -115,9 +118,9 @@ function Rebalance({ snapshot, highlighting, onShowMoved }: Omit<Props, 'focusKe
               </div>
             );
           })}
-          {lastChange.kind === 'crash' && (
+          {keys.some((k) => k.cold) && (
             <p className="mt-2 text-xs text-slate-400">
-              The crashed node’s values are gone. Its keys show as hollow dots until a read refills them.
+              Hollow dots are keys whose values were lost in a crash. Reading one refills it.
             </p>
           )}
           <Button small className="mt-2" onClick={onShowMoved} disabled={highlighting}>
@@ -128,14 +131,5 @@ function Rebalance({ snapshot, highlighting, onShowMoved }: Omit<Props, 'focusKe
         <p className="mt-3 text-xs text-slate-400">Add, crash or remove a node to see how many keys have to move.</p>
       )}
     </Section>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div>
-      <dt className="text-xs text-slate-400">{label}</dt>
-      <dd className="font-mono text-2xl text-slate-50 tabular-nums">{value}</dd>
-    </div>
   );
 }

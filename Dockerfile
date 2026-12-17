@@ -6,6 +6,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# backend/docker-compose.yml sets this, so the page offers the Live cluster mode.
+ARG VITE_LIVE_CLUSTER=false
 RUN npm test && npm run build
 
 # Stage 2: serve it

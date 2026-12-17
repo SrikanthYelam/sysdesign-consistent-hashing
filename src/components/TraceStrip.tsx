@@ -9,6 +9,7 @@ const OUTCOME: Record<OperationOutcome, string> = {
   updated: 'already cached, updated',
   hit: 'hit',
   'miss-refilled': 'miss: value lost in crash, refilled from origin',
+  unreachable: 'too few replicas answered, read from the database',
   absent: 'miss: never cached',
 };
 
@@ -28,7 +29,7 @@ export function TraceStrip({ snapshot, trace }: { snapshot: ClusterSnapshot; tra
     );
   }
   const { mode, ring, activeNodeIds } = snapshot;
-  const { key, hash, op, outcome } = trace.result;
+  const { key, hash, op, outcome, latencyMs, replicas, ackedBy, quorumMet } = trace.result;
   const isCurrent = trace.placementVersion === snapshot.placementVersion;
   const found = mode === 'ring' ? lookupRing(ring, hash) : null;
   const ownerId = found?.point.nodeId ?? lookupModulo(activeNodeIds, hash);
@@ -38,6 +39,7 @@ export function TraceStrip({ snapshot, trace }: { snapshot: ClusterSnapshot; tra
       <p className="mb-2 truncate text-[13px] text-slate-100" aria-live="polite">
         {isCurrent ? op : 'Route for'} {key}{' '}
         <span className="text-slate-400">({isCurrent ? OUTCOME[outcome] : 'after the cluster changed'})</span>
+        {isCurrent && latencyMs !== undefined && <span className="text-slate-400"> {latencyMs.toFixed(1)} ms</span>}
       </p>
       <ol className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
         <Step label="Hash">{hex(hash)}<Sub>{degrees(hash)} on the ring</Sub></Step>
@@ -60,6 +62,11 @@ export function TraceStrip({ snapshot, trace }: { snapshot: ClusterSnapshot; tra
               <NodeBadge nodeId={ownerId} />
               {ownerId}
             </span>
+          )}
+          {isCurrent && replicas && ackedBy && (
+            <Sub>
+              {ackedBy.length} of {replicas.length} answered, quorum {quorumMet ? 'met' : 'not met'}
+            </Sub>
           )}
         </Step>
       </ol>

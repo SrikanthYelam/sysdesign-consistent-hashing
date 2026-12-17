@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { hashKey, lookupRing, vnodeLabel, type RebalanceDiff, type RingPoint } from '../hashing';
-import type { CachedKey, ClusterSnapshot } from '../engine';
+import type { CachedKey, ClusterSnapshot, NodeStatus } from '../engine';
 import type { Pulse } from '../hooks/useTransientEffects';
 import { degrees, hex, percent, plural } from '../lib/format';
 import {
@@ -15,6 +15,8 @@ type Hover =
   | { readonly type: 'vnode'; readonly point: RingPoint; readonly at: Point }
   | { readonly type: 'node'; readonly nodeId: string; readonly at: Point };
 type SetHover = (hover: Hover | null) => void;
+
+const STATUS: Record<NodeStatus, string> = { up: 'up', suspect: 'not responding', down: 'crashed' };
 
 const firstVnodeHash = (nodeId: string) => hashKey(vnodeLabel(nodeId, 0));
 const vnodeName = (point: RingPoint | undefined) => (point ? vnodeLabel(point.nodeId, point.vnodeIndex) : 'none');
@@ -66,13 +68,19 @@ export function HashRingCanvas({ snapshot, pulses, highlighting, focusKey, onRea
                 animate={{ opacity: 1 }}
                 tabIndex={0}
                 role="img"
-                aria-label={`${node.id}, ${isDown ? 'crashed' : plural(owned, 'key')}`}
+                aria-label={`${node.id}, ${node.status === 'up' ? '' : `${STATUS[node.status]}, `}${plural(owned, 'key')}`}
                 onPointerEnter={show}
                 onPointerLeave={hide}
                 onFocus={show}
                 onBlur={hide}
                 data-testid="node"
               >
+                {node.status === 'suspect' && (
+                  <circle
+                    cx={position.x} cy={position.y} r={MARKER_SIZE + 5}
+                    fill="none" className="stroke-amber-300" strokeWidth={2} strokeDasharray="4 4"
+                  />
+                )}
                 {anchor && (
                   <line
                     x1={anchor.x} y1={anchor.y} x2={position.x} y2={position.y}
@@ -291,7 +299,7 @@ function describe(hover: Hover, snapshot: ClusterSnapshot): { title: string; col
   }
   const node = nodes.find((n) => n.id === hover.nodeId);
   if (!node) return null;
-  const isUp = node.status === 'up';
+  const isUp = node.status !== 'down';
   const owned = keys.filter((k) => k.ownerId === node.id).length;
   const placement: Row[] =
     mode === 'ring'
@@ -304,7 +312,7 @@ function describe(hover: Hover, snapshot: ClusterSnapshot): { title: string; col
   return {
     title: node.id,
     color: nodeColor(node.id),
-    rows: [['status', isUp ? 'up' : 'crashed'], ...placement, ['keys', `${owned} (${percent(owned, keys.length)})`]],
+    rows: [['status', STATUS[node.status]], ...placement, ['keys', `${owned} (${percent(owned, keys.length)})`]],
   };
 }
 

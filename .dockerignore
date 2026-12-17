@@ -11,3 +11,5 @@ coverage
 .vscode
 .idea
 .playwright-mcp
+backend
+.github

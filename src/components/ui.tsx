@@ -46,3 +46,12 @@ export function NodeBadge({ nodeId, down = false }: { nodeId: string; down?: boo
     </span>
   );
 }
+
+export function Metric({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div>
+      <dt className="text-xs text-slate-400">{label}</dt>
+      <dd className="font-mono text-2xl text-slate-50 tabular-nums">{value}</dd>
+    </div>
+  );
+}

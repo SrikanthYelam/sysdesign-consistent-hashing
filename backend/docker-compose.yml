@@ -1,0 +1,80 @@
+# Live cluster: the simulator site (with both execution modes), .NET control plane, five Redis cache servers and Postgres.
+#   docker compose -f backend/docker-compose.yml up --build -d      http://localhost:8092, choose Live cluster
+#   docker compose -f backend/docker-compose.yml run --rm bench     load test
+name: cache-ring
+
+# Redis without persistence. When it exits, the loop waits for a connection on port
+# 7000 and starts it again. That lets the UI crash and recover the real process
+# without giving the API control over Docker.
+x-node: &node
+  image: redis:8-alpine
+  init: true
+  command:
+    - sh
+    - -c
+    - while true; do redis-server --save "" --appendonly no --loglevel warning; nc -l -p 7000 </dev/null >/dev/null; done
+  healthcheck:
+    test: redis-cli ping | grep PONG
+    interval: 2s
+    retries: 15
+
+services:
+  web:
+    build:
+      context: ..
+      args:
+        VITE_LIVE_CLUSTER: "true"
+    ports:
+      - 127.0.0.1:${WEB_PORT:-8092}:80
+    volumes:
+      - ./nginx-api.conf:/etc/nginx/snippets/api.conf:ro
+    depends_on:
+      api:
+        condition: service_started
+
+  api:
+    build: &build
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: api
+    environment:
+      CACHE_NODES: Node-A=node-a,Node-B=node-b,Node-C=node-c,Node-D=node-d,Node-E=node-e
+      DATABASE: Host=postgres;Username=postgres;Password=postgres;Database=postgres;Maximum Pool Size=50
+    ports:
+      - 127.0.0.1:${API_PORT:-8093}:8080
+    depends_on:
+      postgres: { condition: service_healthy }
+      node-a: { condition: service_healthy }
+      node-b: { condition: service_healthy }
+      node-c: { condition: service_healthy }
+      node-d: { condition: service_healthy }
+      node-e: { condition: service_healthy }
+
+  node-a: *node
+  node-b: *node
+  node-c: *node
+  node-d: *node
+  node-e: *node
+
+  # Throwaway data, reachable only from inside this network.
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: pg_isready -U postgres -h 127.0.0.1
+      interval: 2s
+      retries: 15
+
+  bench:
+    profiles: [bench]
+    build:
+      <<: *build
+      target: bench
+    environment:
+      API_URL: http://api:8080/api/cluster/
+      RATE: ${RATE:-2000}
+      KEYS: ${KEYS:-5000}
+      RUNS: ${RUNS:-3}
+    depends_on:
+      - api

@@ -1,5 +1,6 @@
 import {
-  buildRing, diffOwnership, hashKey, lookupModulo, lookupReplicas, lookupRing, type Ring,
+  buildRing, diffOwnership, hashKey, lookupModulo, lookupModuloReplicas, lookupReplicas, lookupRing,
+  type Ring,
 } from '../hashing';
 import type { ICacheClusterEngine } from './ICacheClusterEngine';
 import { generateKeys } from './keyGenerator';
@@ -141,7 +142,9 @@ export class LocalClusterEngine implements ICacheClusterEngine {
   }
 
   async getReplicas(key: string, count: number) {
-    return lookupReplicas(this.snapshot.ring, hashKey(normalizeKey(key)), count);
+    const { mode, ring, activeNodeIds } = this.snapshot;
+    const hash = hashKey(normalizeKey(key));
+    return mode === 'ring' ? lookupReplicas(ring, hash, count) : lookupModuloReplicas(activeNodeIds, hash, count);
   }
 
   private locate(key: string) {
@@ -197,6 +200,7 @@ export class LocalClusterEngine implements ICacheClusterEngine {
       keys: [...keys.values()].map((k) => ({ ...k, ownerId: ownerOf(mode, ring, activeNodeIds, k.hash) })),
       lastChange,
       placementVersion,
+      maxNodes: MAX_NODES,
     };
   }
 }

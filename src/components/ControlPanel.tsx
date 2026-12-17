@@ -1,13 +1,20 @@
 import { useRef, useState } from 'react';
-import { MAX_KEYS, MAX_NODES, MAX_VNODES, MIN_VNODES, type ClusterSnapshot, type RoutingMode } from '../engine';
+import {
+  MAX_KEYS, MAX_VNODES, MIN_VNODES, type ClusterSnapshot, type ReplicationSettings, type RoutingMode,
+} from '../engine';
+import type { Execution } from '../Root';
 import { EvennessChart } from './EvennessChart';
+import { ExecutionModeToggle } from './ExecutionModeToggle';
+import { ReplicationControls } from './ReplicationControls';
 import { Button, NodeBadge, Section } from './ui';
 
 export const BATCH_SIZE = 25;
 
 export interface ControlActions {
   setMode(mode: RoutingMode): void;
-  setVnodes(count: number, continuing: boolean): void;
+  /** Resolves when the cluster has applied or rejected the value. */
+  setVnodes(count: number, continuing: boolean): Promise<void>;
+  setReplication(settings: ReplicationSettings): void;
   addNode(): void;
   crashNode(nodeId: string): void;
   recoverNode(nodeId: string): void;
@@ -28,16 +35,23 @@ interface Props {
   readonly snapshot: ClusterSnapshot;
   readonly actions: ControlActions;
   readonly error: string | null;
+  readonly execution: Execution;
 }
 
-export function ControlPanel({ snapshot, actions, error }: Props) {
-  const { mode, vnodesPerNode, nodes, activeNodeIds, keys } = snapshot;
+export function ControlPanel({ snapshot, actions, error, execution }: Props) {
+  const { mode, nodes, activeNodeIds, keys, maxNodes, replication } = snapshot;
+  // A live cluster takes a moment to move keys. Until then the slider shows the value being applied.
+  const [draftVnodes, setDraftVnodes] = useState<number | null>(null);
+  const vnodesPerNode = draftVnodes ?? snapshot.vnodesPerNode;
+  const latestVnodes = useRef(0);
   const [draft, setDraft] = useState('');
   const dragging = useRef(false);
   const dragMoved = useRef(false);
 
   return (
     <>
+      <ExecutionModeToggle execution={execution} />
+
       <Section title="Routing mode">
         <div role="radiogroup" aria-label="Routing mode" className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
           {MODES.map((option) => (
@@ -76,7 +90,11 @@ export function ControlPanel({ snapshot, actions, error }: Props) {
           onPointerCancel={() => (dragging.current = false)}
           onChange={(e) => {
             // One drag counts as one change, measured from where it started.
-            actions.setVnodes(e.target.valueAsNumber, dragging.current && dragMoved.current);
+            const request = ++latestVnodes.current;
+            setDraftVnodes(e.target.valueAsNumber);
+            void actions.setVnodes(e.target.valueAsNumber, dragging.current && dragMoved.current).then(() => {
+              if (request === latestVnodes.current) setDraftVnodes(null);
+            });
             dragMoved.current = true;
           }}
         />
@@ -91,16 +109,18 @@ export function ControlPanel({ snapshot, actions, error }: Props) {
         )}
       </Section>
 
-      <Section title="Cache nodes" aside={`${activeNodeIds.length} of ${nodes.length} up`}>
+      <Section title="Cache nodes" aside={`${activeNodeIds.length} of ${nodes.length} active`}>
         <ul className="mb-3 space-y-1">
           {nodes.map((node) => {
             const isDown = node.status === 'down';
+            const isSuspect = node.status === 'suspect';
             const isLast = !isDown && activeNodeIds.length === 1;
             return (
               <li key={node.id} className="flex items-center gap-2">
                 <NodeBadge nodeId={node.id} down={isDown} />
                 <span className={`flex-1 font-mono text-[13px] ${isDown ? 'text-slate-400 line-through' : 'text-slate-100'}`}>
                   {node.id}
+                  {isSuspect && <span className="block text-[11px] text-amber-300">not responding</span>}
                 </span>
                 {isDown ? (
                   <Button small variant="quiet" onClick={() => actions.recoverNode(node.id)} aria-label={`Recover ${node.id}`}>
@@ -110,7 +130,7 @@ export function ControlPanel({ snapshot, actions, error }: Props) {
                   <Button
                     small
                     variant="quiet"
-                    disabled={isLast}
+                    disabled={isLast || isSuspect}
                     title={isLast ? 'The last active node must stay up' : 'Simulate an unplanned crash: its values are lost'}
                     onClick={() => actions.crashNode(node.id)}
                     aria-label={`Crash ${node.id}`}
@@ -133,13 +153,15 @@ export function ControlPanel({ snapshot, actions, error }: Props) {
           })}
         </ul>
         <div className="grid grid-cols-2 gap-2">
-          <Button onClick={actions.addNode} disabled={nodes.length >= MAX_NODES}>Add Cache Node</Button>
+          <Button onClick={actions.addNode} disabled={nodes.length >= maxNodes}>Add Cache Node</Button>
           <Button onClick={actions.reset}>Reset Cluster</Button>
         </div>
-        {nodes.length >= MAX_NODES && (
-          <p className="mt-2 text-xs text-slate-400">The simulator supports up to {MAX_NODES} nodes.</p>
+        {nodes.length >= maxNodes && (
+          <p className="mt-2 text-xs text-slate-400">All {maxNodes} available nodes are in the cluster.</p>
         )}
       </Section>
+
+      {replication && <ReplicationControls value={replication} onChange={actions.setReplication} />}
 
       <Section title="Keys" aside={`${keys.length} / ${MAX_KEYS}`}>
         <form

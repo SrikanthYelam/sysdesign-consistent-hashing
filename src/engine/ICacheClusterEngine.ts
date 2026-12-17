@@ -1,5 +1,5 @@
 import type {
-  ClusterSnapshot, NodeHealth, OperationResult, QuorumOptions, QuorumResult, RoutingMode,
+  ClusterSnapshot, LiveTelemetry, OperationResult, ReplicationSettings, RoutingMode,
 } from './types';
 
 /**
@@ -7,8 +7,7 @@ import type {
  *
  * Reads are synchronous snapshots plus a subscription (the contract of React's
  * useSyncExternalStore). Commands are async, so an implementation may run in
- * memory, or call a backend (for example ASP.NET Core + SignalR) and publish
- * a new snapshot when the server confirms. Commands reject with ClusterError.
+ * memory (LocalClusterEngine) or call the backend service (RemoteClusterEngine). Commands reject with ClusterError.
  */
 export interface ICacheClusterEngine {
   /** Must return the same reference until something changes. */
@@ -37,13 +36,13 @@ export interface ICacheClusterEngine {
   put(key: string): Promise<OperationResult>;
   putBatch(keys: readonly string[]): Promise<readonly OperationResult[]>;
 
-  /** The first `count` distinct live nodes clockwise from the key, owner first. */
+  /** The first `count` distinct nodes responsible for the key, owner first. */
   getReplicas(key: string, count: number): Promise<readonly string[]>;
 
-  // Optional extensions. Check for presence before use; LocalClusterEngine omits them.
-  checkHealth?(): Promise<readonly NodeHealth[]>;
-  quorumRead?(key: string, options: QuorumOptions): Promise<QuorumResult>;
-  quorumWrite?(key: string, options: QuorumOptions): Promise<QuorumResult>;
+  // Only a live cluster has these. The UI shows their controls when they exist.
+  setReplication?(settings: ReplicationSettings): Promise<void>;
+  readonly telemetry?: LiveTelemetry;
+
   /** Release sockets or timers. */
   dispose?(): void;
 }

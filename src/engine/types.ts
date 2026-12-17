@@ -1,7 +1,11 @@
 import type { RebalanceDiff, Ring } from '../hashing';
 
 export type RoutingMode = 'ring' | 'modulo';
-export type NodeStatus = 'up' | 'down';
+/**
+ * 'suspect': failing health checks but still on the ring (live cluster only).
+ * 'down': crashed and off the ring.
+ */
+export type NodeStatus = 'up' | 'suspect' | 'down';
 
 export const MIN_VNODES = 1;
 export const MAX_VNODES = 64;
@@ -12,7 +16,6 @@ export const MAX_KEYS = 500;
 
 export interface CacheNode {
   readonly id: string;
-  /** A crashed node is 'down': still listed, but it owns no hash range. */
   readonly status: NodeStatus;
 }
 
@@ -38,13 +41,16 @@ export interface ClusterSnapshot {
   readonly mode: RoutingMode;
   readonly vnodesPerNode: number;
   readonly nodes: readonly CacheNode[];
-  /** Ids of 'up' nodes in bucket order: modulo routes to activeNodeIds[hash % N]. */
+  /** Ids of nodes that are not down, in bucket order: modulo routes to activeNodeIds[hash % N]. */
   readonly activeNodeIds: readonly string[];
   readonly ring: Ring;
   readonly keys: readonly CachedKey[];
   readonly lastChange: ClusterChange | null;
   /** Increments whenever placement may have changed (topology, vnodes, mode, reset). */
   readonly placementVersion: number;
+  readonly maxNodes: number;
+  /** Absent when the engine keeps a single copy of each key. */
+  readonly replication?: ReplicationSettings;
 }
 
 export type OperationOutcome =
@@ -53,6 +59,8 @@ export type OperationOutcome =
   | 'hit'
   /** Key is known but its value was lost in a crash; it has been refilled. */
   | 'miss-refilled'
+  /** Too few replicas answered, so the database was read instead (live cluster only). */
+  | 'unreachable'
   /** Key was never cached. */
   | 'absent';
 
@@ -62,25 +70,41 @@ export interface OperationResult {
   readonly hash: number;
   readonly ownerId: string;
   readonly outcome: OperationOutcome;
+  // Only a live cluster reports these.
+  readonly replicas?: readonly string[];
+  readonly ackedBy?: readonly string[];
+  readonly quorumMet?: boolean;
+  readonly latencyMs?: number;
 }
 
-export interface NodeHealth {
-  readonly nodeId: string;
-  readonly status: NodeStatus;
-  readonly latencyMs: number;
-  readonly checkedAt: string;
+/** N copies, R reads and W writes. R + W > N makes read and write quorums overlap. */
+export interface ReplicationSettings {
+  readonly replicas: number;
+  readonly readQuorum: number;
+  readonly writeQuorum: number;
 }
 
-/** Classic N/R/W settings. R + W > N makes read and write quorums overlap. */
-export interface QuorumOptions {
-  readonly replicationFactor: number;
-  readonly requiredAcks: number;
+/** Rates and latencies cover the last second; hits and misses count from the last reset. */
+export interface TelemetrySample {
+  readonly readsPerSecond: number;
+  readonly databaseReadsPerSecond: number;
+  readonly p50Ms: number | null;
+  readonly p99Ms: number | null;
+  readonly hits: number;
+  readonly misses: number;
+  /** From the last crashed node's last good health check until it left the ring. */
+  readonly lastDetectionMs: number | null;
 }
 
-export interface QuorumResult extends OperationResult {
-  readonly replicas: readonly string[];
-  readonly ackedBy: readonly string[];
-  readonly quorumMet: boolean;
+export interface LiveStatus {
+  readonly connected: boolean;
+  readonly sample: TelemetrySample | null;
+}
+
+/** Separate from the cluster snapshot, so one-second updates don't redraw the ring. */
+export interface LiveTelemetry {
+  getSnapshot(): LiveStatus;
+  subscribe(listener: () => void): () => void;
 }
 
 /** Thrown (as a rejection) when a command is invalid for the current state. */
