@@ -63,6 +63,56 @@ Both strategies lose the dead node's keys. Modulo also sends most of the
 database. Latency barely differs here because Postgres answers these small reads
 quickly. A database close to its limit would feel the difference.
 
+## Look at the data
+
+Neither Postgres nor Redis has a port open to your machine, so run their command
+line tools inside the containers. Run these from the repository root.
+
+### Postgres
+
+```sh
+# Interactive shell (\q to quit)
+docker compose -f backend/docker-compose.yml exec postgres psql -U postgres
+
+# One query
+docker compose -f backend/docker-compose.yml exec postgres psql -U postgres -c "select key, version, value from origin where key not like 'loadtest:%' order by key"
+```
+
+There is one table, `origin`:
+
+| Column | Meaning |
+| --- | --- |
+| `key` | Primary key: a demo key such as `user:4092`, or `loadtest:1` to `loadtest:20000` |
+| `value` | The value |
+| `version` | Goes up by one each time the key is written. Replicas keep the copy with the highest version |
+
+The database is in an unnamed Docker volume, mounted at `/var/lib/postgresql` in
+the container. It lives inside Docker's own storage, not in a folder you can open.
+Nothing in it needs keeping: the API creates the table and the load-test rows when
+it starts, and *Reset Cluster* deletes the demo keys.
+
+`down` leaves the volume behind unused, and the next `up` starts with a new one.
+To remove the volumes too:
+
+```sh
+docker compose -f backend/docker-compose.yml down -v
+```
+
+### Redis
+
+Each cache node has its own container, `node-a` to `node-e`.
+
+```sh
+docker compose -f backend/docker-compose.yml exec node-a redis-cli --scan            # keys on Node-A
+docker compose -f backend/docker-compose.yml exec node-a redis-cli hgetall user:4092  # one key, empty if Node-A doesn't hold it
+```
+
+Each key is a hash with two fields: `v` (the version) and `d` (the value). Redis
+keeps nothing on disk, so a crashed or restarted node comes back empty.
+
+Comparing nodes shows the cluster at work. With two copies per key, each key is on
+two nodes. After a crash, keys that were read again reappear on their new owner.
+
 ## How it works
 
 | Project | Responsibility |
